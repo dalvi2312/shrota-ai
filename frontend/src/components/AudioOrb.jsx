@@ -155,7 +155,7 @@ const AudioOrb = ({ isRecording, isProcessing, audioVolume = 0, onClick }) => {
       <div className={`audio-orb-glow ${isRecording ? 'recording' : ''}`} />
 
       {/* 3D Wave Particle Canvas */}
-      <canvas ref={canvasRef} className="audio-orb-canvas" style={{ width: 420, height: 420 }} />
+      <canvas ref={canvasRef} className="audio-orb-canvas" />
 
       {/* Central Microphone Icon & Disc (Enlarged) */}
       <div

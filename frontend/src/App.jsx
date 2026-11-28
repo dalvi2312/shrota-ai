@@ -11,7 +11,7 @@
  * - Real-time Text-to-Speech (TTS) voice playback
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Header from './components/Header'
 import AudioOrb from './components/AudioOrb'
 import ShrotaLiveConsole from './components/ShrotaLiveConsole'
@@ -87,15 +87,25 @@ function App() {
     }
   }, [error, recorderError])
 
+  const lastProcessedBlobRef = useRef(null)
+  const transcriptionsRef = useRef(transcriptions)
+
+  useEffect(() => {
+    transcriptionsRef.current = transcriptions
+  }, [transcriptions])
+
   /**
    * Handle transcription from an audio Blob or uploaded File.
    */
   const handleTranscribe = useCallback(
     async (audioData) => {
+      if (isTranscribing) return
       try {
         setIsTranscribing(true)
         setError(null)
-        const newRecord = await transcribeAudio(audioData, userId)
+        const currentList = transcriptionsRef.current
+        const prevText = currentList.length > 0 ? currentList[currentList.length - 1]?.text : ''
+        const newRecord = await transcribeAudio(audioData, userId, prevText)
         setTranscriptions((prev) => [...prev, newRecord])
         setSelectedId(newRecord.id)
       } catch (err) {
@@ -104,12 +114,13 @@ function App() {
         setIsTranscribing(false)
       }
     },
-    [userId]
+    [userId, isTranscribing]
   )
 
-  // Automatically transcribe when recording finishes
+  // Automatically transcribe when recording finishes (guaranteed exactly once per audio blob)
   useEffect(() => {
-    if (audioBlob && !isRecording) {
+    if (audioBlob && !isRecording && lastProcessedBlobRef.current !== audioBlob) {
+      lastProcessedBlobRef.current = audioBlob
       handleTranscribe(audioBlob)
     }
   }, [audioBlob, isRecording, handleTranscribe])

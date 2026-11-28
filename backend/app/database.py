@@ -18,6 +18,8 @@ from sqlalchemy.orm import sessionmaker, declarative_base, Session
 
 from app.config import settings
 
+import ssl
+
 logger = logging.getLogger(__name__)
 
 
@@ -30,13 +32,26 @@ def _get_normalized_db_url(raw_url: str) -> str:
 
 db_url = _get_normalized_db_url(settings.DATABASE_URL)
 
+# Configure TLS/SSL context for cloud MySQL providers (e.g., TiDB Cloud Serverless)
+ssl_context = None
+if "tidbcloud" in db_url.lower() or "ssl" in db_url.lower():
+    try:
+        ssl_context = ssl.create_default_context()
+    except Exception as exc:
+        logger.warning(f"Failed to create default SSL context: {exc}")
+
 # Create the SQLAlchemy engine safely with automatic SQLite fallback
 try:
+    connect_args = {}
+    if ssl_context and "mysql" in db_url:
+        connect_args["ssl"] = ssl_context
+
     if "sqlite" in db_url:
         engine = create_engine(db_url, connect_args={"check_same_thread": False})
     else:
         engine = create_engine(
             db_url,
+            connect_args=connect_args,
             pool_pre_ping=True,
             pool_size=10,
             max_overflow=20,
@@ -65,14 +80,17 @@ def init_db() -> None:
         if "mysql" in db_url and url.path:
             db_name = url.path.lstrip("/").split("?")[0]
             if db_name:
-                conn = pymysql.connect(
-                    host=url.hostname or "localhost",
-                    port=url.port or 3306,
-                    user=url.username or "root",
-                    password=url.password or "",
-                    charset="utf8mb4",
-                    connect_timeout=4,
-                )
+                conn_kwargs = {
+                    "host": url.hostname or "localhost",
+                    "port": url.port or 3306,
+                    "user": url.username or "root",
+                    "password": url.password or "",
+                    "charset": "utf8mb4",
+                    "connect_timeout": 4,
+                }
+                if ssl_context:
+                    conn_kwargs["ssl"] = ssl_context
+                conn = pymysql.connect(**conn_kwargs)
                 with conn.cursor() as cursor:
                     cursor.execute(
                         f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"

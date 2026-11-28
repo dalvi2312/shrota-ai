@@ -151,6 +151,49 @@ class TestVoiceScribeUAT(unittest.TestCase):
         self.assertEqual(resp.headers.get("access-control-allow-origin"), "http://localhost:5173")
         print("  ✓ UAT-05 Passed: CORS preflight headers properly configured.")
 
+    def test_06_hinglish_prompt_optimization(self):
+        """UAT-06: Validates Hinglish prompt construction, Devanagari detection, and token limits."""
+        from app.services.groq_service import (
+            build_hinglish_prompt,
+            is_devanagari,
+            extract_last_sentences,
+            BASE_HINGLISH_PROMPT,
+            WHISPER_TURBO_MODEL,
+        )
+
+        # 1. Base Prompt Verification: Romanized script + domain vocabulary
+        self.assertFalse(is_devanagari(BASE_HINGLISH_PROMPT))
+        self.assertIn("Haan bhai", BASE_HINGLISH_PROMPT)
+        self.assertIn("Shrota AI", BASE_HINGLISH_PROMPT)
+        self.assertIn("FastAPI", BASE_HINGLISH_PROMPT)
+        self.assertIn("React", BASE_HINGLISH_PROMPT)
+        self.assertIn("MySQL", BASE_HINGLISH_PROMPT)
+        self.assertIn("Groq", BASE_HINGLISH_PROMPT)
+
+        # 2. Devanagari Detection & Anti-Drift
+        self.assertTrue(is_devanagari("क्या हाल है bhai?"))
+        self.assertFalse(is_devanagari("kya haal hai bhai?"))
+        # Devanagari previous chunk must fall back to clean base prompt
+        prompt_with_devanagari = build_hinglish_prompt("क्या हाल है? सब ठीक है.")
+        self.assertEqual(prompt_with_devanagari, BASE_HINGLISH_PROMPT)
+
+        # 3. Dynamic Rolling Prompt Continuity with Romanized Hinglish
+        clean_prev = "Meeting start ho gayi hai. Budget approve kar diya hai."
+        rolling_prompt = build_hinglish_prompt(clean_prev)
+        self.assertIn("Budget approve kar diya hai.", rolling_prompt)
+        self.assertIn("Thanks help ke liye", rolling_prompt)
+
+        # 4. Strict Word / Token Limit (under 130 words, strictly within 224 tokens)
+        long_prev = " ".join([f"Sentence {i} ho gaya hai." for i in range(100)])
+        bounded_prompt = build_hinglish_prompt(long_prev)
+        word_count = len(bounded_prompt.split())
+        self.assertLessEqual(word_count, 130)
+
+        # 5. Model Verification
+        self.assertEqual(WHISPER_TURBO_MODEL, "whisper-large-v3-turbo")
+
+        print("  ✓ UAT-06 Passed: Hinglish prompt mimicry, Devanagari filtering, and token limit verified.")
+
 if __name__ == "__main__":
     print("\n" + "=" * 60)
     print(" VoiceScribe UAT - Automated Test Suite")

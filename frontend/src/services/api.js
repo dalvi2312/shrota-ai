@@ -61,7 +61,7 @@ api.interceptors.response.use(
  * @param {string} userId             - UUID of the current user
  * @returns {Promise<Object>} The created transcription object
  */
-export const transcribeAudio = async (audioBlobOrFile, userId) => {
+export const transcribeAudio = async (audioBlobOrFile, userId, prevText = '') => {
   const formData = new FormData()
 
   let filename = 'recording.webm'
@@ -82,6 +82,9 @@ export const transcribeAudio = async (audioBlobOrFile, userId) => {
 
   formData.append('file', audioBlobOrFile, filename)
   formData.append('user_id', userId)
+  if (prevText) {
+    formData.append('prev_text', prevText)
+  }
 
   const response = await api.post('/api/transcriptions/transcribe', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },

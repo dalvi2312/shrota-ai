@@ -70,7 +70,8 @@ const Header = ({
             disabled={isTranscribing}
             title="Upload audio file to transcribe"
           >
-            Upload Audio
+            <span>Upload</span>
+            <span className="shrota-btn-text-full">&nbsp;Audio</span>
           </button>
         </div>
       </nav>

@@ -5,7 +5,8 @@ Provides CRUD operations for transcription records and an audio
 upload endpoint that delegates to the Groq Whisper service.
 """
 
-from typing import List
+from datetime import datetime, timezone
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
@@ -47,6 +48,7 @@ def _get_extension(filename: str) -> str:
 async def transcribe(
     file: UploadFile = File(..., description="Audio file to transcribe"),
     user_id: str = Form(..., description="User identifier"),
+    prev_text: Optional[str] = Form(None, description="Previous chunk transcription for rolling continuity"),
     db: Session = Depends(get_db),
 ) -> TranscriptionResponse:
     """
@@ -72,18 +74,43 @@ async def transcribe(
             detail="Uploaded file is empty.",
         )
 
+    # Check if a previous transcript exists for rolling context continuity
+    if not prev_text:
+        latest = (
+            db.query(Transcription)
+            .filter(Transcription.user_id == user_id)
+            .order_by(Transcription.created_at.desc())
+            .first()
+        )
+        if latest and latest.text:
+            prev_text = latest.text
+
     # Call the Groq Whisper service
     try:
         result = await transcribe_audio(
             file_bytes=file_bytes,
             filename=file.filename or f"audio.{ext}",
             content_type=file.content_type or "application/octet-stream",
+            prev_text=prev_text,
         )
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         )
+
+    # Deduplication guard: Return existing record if identical text was created within 4 seconds
+    recent = (
+        db.query(Transcription)
+        .filter(Transcription.user_id == user_id)
+        .order_by(Transcription.created_at.desc())
+        .first()
+    )
+    if recent and recent.text == result["text"] and recent.created_at:
+        now_utc = datetime.now(timezone.utc)
+        rec_time = recent.created_at if recent.created_at.tzinfo else recent.created_at.replace(tzinfo=timezone.utc)
+        if (now_utc - rec_time).total_seconds() < 4:
+            return recent
 
     # Persist the transcription
     transcription = Transcription(

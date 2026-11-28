@@ -1,13 +1,18 @@
 """
 Database engine, session factory, and declarative base.
 
-Provides synchronous SQLAlchemy connectivity to MySQL via the pymysql driver.
+Provides synchronous SQLAlchemy connectivity to MySQL via the pymysql driver,
+with an automatic SQLite fallback for serverless/local environments.
 """
 
 import logging
 from typing import Generator
 from urllib.parse import urlparse
 import pymysql
+
+# Register PyMySQL as MySQLdb so standard mysql:// connection strings work without mysqlclient
+pymysql.install_as_MySQLdb()
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base, Session
 
@@ -15,14 +20,31 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Create the SQLAlchemy engine
-# pool_pre_ping ensures stale connections are recycled automatically
-engine = create_engine(
-    settings.DATABASE_URL,
-    pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
-)
+
+def _get_normalized_db_url(raw_url: str) -> str:
+    """Ensure MySQL URLs use the pymysql driver prefix."""
+    if raw_url.startswith("mysql://"):
+        return raw_url.replace("mysql://", "mysql+pymysql://", 1)
+    return raw_url
+
+
+db_url = _get_normalized_db_url(settings.DATABASE_URL)
+
+# Create the SQLAlchemy engine safely with automatic SQLite fallback
+try:
+    if "sqlite" in db_url:
+        engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    else:
+        engine = create_engine(
+            db_url,
+            pool_pre_ping=True,
+            pool_size=10,
+            max_overflow=20,
+        )
+except Exception as e:
+    logger.warning(f"Failed to create primary engine ({e}). Falling back to SQLite.")
+    db_url = "sqlite:///./speech_to_text.db"
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
 
 # Session factory bound to the engine
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -34,14 +56,14 @@ Base = declarative_base()
 def init_db() -> None:
     """
     Ensure the target database exists (for MySQL) and create all tables.
-    Falls back to SQLite for local development if MySQL is unreachable.
+    Falls back to SQLite for local development or if MySQL is unreachable.
     """
-    global engine, SessionLocal
+    global engine, SessionLocal, db_url
 
     try:
-        url = urlparse(settings.DATABASE_URL)
-        if "mysql" in settings.DATABASE_URL and url.path:
-            db_name = url.path.lstrip("/")
+        url = urlparse(db_url)
+        if "mysql" in db_url and url.path:
+            db_name = url.path.lstrip("/").split("?")[0]
             if db_name:
                 conn = pymysql.connect(
                     host=url.hostname or "localhost",
@@ -49,7 +71,7 @@ def init_db() -> None:
                     user=url.username or "root",
                     password=url.password or "",
                     charset="utf8mb4",
-                    connect_timeout=3,
+                    connect_timeout=4,
                 )
                 with conn.cursor() as cursor:
                     cursor.execute(
@@ -62,9 +84,9 @@ def init_db() -> None:
         Base.metadata.create_all(bind=engine)
         logger.info("Database tables initialized successfully via primary engine.")
     except Exception as exc:
-        if "mysql" in settings.DATABASE_URL:
+        if "mysql" in db_url:
             logger.warning(
-                f"MySQL is unreachable ({exc}). Falling back to SQLite for local development/testing."
+                f"MySQL is unreachable ({exc}). Falling back to SQLite for local/cloud deployment."
             )
             sqlite_url = "sqlite:///./speech_to_text.db"
             engine = create_engine(sqlite_url, connect_args={"check_same_thread": False})

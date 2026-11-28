@@ -1,0 +1,81 @@
+# =============================================================================
+# Shrota AI - Git Ignore
+# =============================================================================
+
+# ----- Environment & Secrets -----
+.env
+.env.*
+*.env
+*.env.*
+*.env.local
+*.env.production
+!*.env.example
+
+# ----- Python Virtual Environments -----
+venv/
+.venv/
+env/
+ENV/
+**/venv/
+**/.venv/
+**/env/
+
+# ----- Python Cache & Artifacts -----
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+**/*.egg-info/
+dist/
+build/
+.eggs/
+.pytest_cache/
+
+# ----- Node.js & Dependencies -----
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# ----- Build Outputs -----
+frontend/dist/
+**/dist/
+**/build/
+
+# ----- Database & Local Storage -----
+*.db
+*.sqlite
+*.sqlite3
+voicescribe.db
+shrota.db
+*.sql.bak
+
+# ----- Audio & Media Test Artifacts -----
+*.wav
+*.mp3
+*.webm
+*.ogg
+*.m4a
+*.flac
+test_audio/
+recordings/
+
+# ----- IDE & System Files -----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- Agent / Tool Internal Scratch -----
+.system_generated/
+scratch/
